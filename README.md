@@ -18,8 +18,12 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m src.weekly 0.07   # data/processed/weekly_mu0.07.parquet
 .\.venv\Scripts\python.exe -m src.glm           # data/processed/glm_*.parquet
 .\.venv\Scripts\python.exe -m src.sensitivity   # data/processed/sensitivity_*.parquet (uns 20 min)
+.\.venv\Scripts\python.exe -m src.export 0.07   # data/processed/for_gustavo/daily_mu0.07.xlsx
+.\.venv\Scripts\python.exe -m src.profile       # data/processed/profile_mu.parquet (todos os mu de data/raw)
 .\.venv\Scripts\pytest.exe
 ```
+
+O resumo do trabalho em inglês, para o Gustavo e para o artigo, está em `docs/what_i_did.md`.
 
 Para outros valores de μ, basta passar mais de um valor: `python -m src.weekly 0.07 0.1`.
 Os resultados ficam em `notebooks/summary.ipynb` (dados) e `notebooks/glm.ipynb` (regressão).
@@ -43,7 +47,15 @@ p de permutação e os intervalos de bootstrap variam um pouco, porque os sortei
 - **daily**: uma linha por vaca por dia, com as colunas do exemplo do Gustavo (`Agent`, `barn`,
   `date`, `Exp`, `LA`, `RA`, `INFECTED`, `C`, `I`, `S`, `N`, `Ct`) e mais: `barn_move` (dia de
   troca de baia), `first_day`, `days_since_prev` (tamanho do buraco antes da linha), `at_risk`
-  (vaca saudável no dia anterior) e `legs_at_risk` (patas saudáveis no dia anterior).
+  (vaca saudável no dia anterior), `legs_at_risk` (patas saudáveis no dia anterior) e o status por
+  semana da reunião de 24/11: `NC` (a coluna NC original do arquivo de infecção, como o Gustavo
+  pediu em 30/11; o único dia vazio vira 0), `NC_calc` (a mesma ideia recalculada de LA/RA, para
+  conferir) e `S_legs`, `I_legs`, `NC_legs` (patas saudáveis, já infectadas e novas; somam 2).
+- **for_gustavo/daily_mu\*.xlsx**: o mesmo arquivo diário para o Gustavo, no formato da reunião
+  (S, I, NC por vaca e por pata, com I = infectada e não NC), com uma aba explicando cada coluna e
+  uma aba com as conferências.
+- **profile_mu**: os dois modelos, por vaca e por pata, com a janela original e com atraso de 16
+  dias, para cada arquivo de exposição (cada μ), nas mesmas semanas: o perfil de verossimilhança.
 - **weekly**: uma linha por vaca por avaliação (quinta), a unidade da regressão. `S` e
   `legs_at_risk` são o status na véspera, `C` e `Ct` os casos novos na avaliação, `exp` a exposição
   somada nos 7 dias antes (do arquivo de exposição inteiro), `exp_days` quantos desses dias têm
@@ -106,8 +118,19 @@ p de permutação e os intervalos de bootstrap variam um pouco, porque os sortei
 - Atraso (`delay`): a janela pode terminar alguns dias antes da avaliação, para o tempo entre a infecção e
   a lesão ser vista. Em `src/sensitivity.py` o atraso é estimado pela verossimilhança (as mesmas semanas para
   todos os atrasos), e o teste da exposição é corrigido pela escolha do atraso.
-- Vacas que só aparecem no arquivo de exposição ficam de fora (não têm status). Vaca-dias sem
-  exposição ficam com `Exp` vazio, para não quebrar a sequência de status.
+- Vacas que só aparecem no arquivo de exposição ficam de fora (não têm status): o Gustavo
+  confirmou na reunião de 24/11 que é dado faltando e deve sair. Vaca-dias sem exposição ficam com
+  `Exp` vazio, para não quebrar a sequência de status.
+- Vaca que chega já infectada (de outra baia) é caso (I), não caso novo (reunião de 24/11).
+- `NC` é a coluna original do arquivo (pedido do Gustavo, 30/11). Na prática ela é "alguma pata
+  nova na semana" (igual a `NC_legs > 0` em 99,84% dos vaca-dias): também marca a segunda pata de
+  uma vaca já infectada (3150 e 3370) e as vacas já infectadas no primeiro dia (2941, 3370, 3733).
+  Essas vacas não estavam em risco, então nas semanas em risco a NC é exatamente o `C` da
+  regressão, que não muda (um teste confere isso).
+- Modelo por pata: casos = patas novas (`Ct`), em risco = patas saudáveis na véspera
+  (`legs_at_risk`), as duas patas com a exposição da vaca.
+- A análise usa a exposição do PeDViS-BDD; o modelo por baia ficou só como comparação (reunião de
+  24/11).
 
 ## Verificação
 
@@ -127,6 +150,14 @@ Ferramentas para conferir, por outro caminho, tudo o que o pipeline faz:
 - `python -m verify.claims` grava `verify/report/claims_report.md`: confere, uma por uma, as afirmações sobre os
   dados, os resultados (com teste exato de Fisher, GEE por vaca e permutação para a escolha da janela) e o que
   foi achado na internet (GitHub, Zenodo, Software Heritage), com um veredito para cada uma.
+- `python -m verify.flat_profile` confere o perfil plano de μ (2024): a variação, o limiar de 1,92, a
+  proporcionalidade das exposições, a conta da prova em Lean nos dados, um controle negativo (μ
+  verdadeiro 0,07 e ~5× mais casos: continua plano) e um controle positivo (exposição por baia, μ
+  verdadeiro 0,05: o perfil tem pico). `lake build FlatProfile` em `verify/lean_math/` prova que
+  exposições proporcionais dão exatamente o mesmo melhor log-likelihood (o β absorve a escala).
+- `python -m verify.mu_files` confere os arquivos de 2023 (acumulados desde o início; o de 4.2e-06 é
+  diário; o "T" está quebrado; o "stable" tem colunas a a f) e mostra, nos dois anos, que um μ maior
+  deixa a contaminação antiga maior, o contrário de uma taxa de decaimento.
 - `verify/lean_math/` prova em Lean 4 com Mathlib que a regressão cloglog com offset log(exp) é o próprio modelo
   de transmissão, que a exposição com um μ não determina a exposição com outro μ, a escala φ(μ) (incluindo a
   integral do primeiro dia), a meia-vida com μ = 0,01 e a aritmética das frases sobre os resultados. Usa a
@@ -146,16 +177,38 @@ Achados da auditoria (16/11/2026):
 
 ## Pendências
 
+Combinado na reunião de 24/11: o Gustavo manda os arquivos de exposição de 2024 para os outros μ
+(e depois os de 2023, que ficam separados); ela manda o arquivo diário mesclado, o código em R
+comentado e um documento do que foi feito (`docs/what_i_did.md`), tudo no Teams
+"DD_NLAS_Vitoria-Gustavo". O código fica no GitHub.
+
+Arquivos de 2024 (Teams, Data sets/2024, baixados em 30/11 para `data/raw`): 27 arquivos, μ de 0 a
+0,196 de 0,007 em 0,007. O de μ = 0 só tem nan (o código pula); faltam 0,028 e 0,049. Resultado:
+**o perfil é plano** (o log-likelihood muda no máximo 0,023 com fundo e 0,124 sem fundo, longe
+dos 1,92 necessários; `python -m verify.flat_profile` confere isso e roda os controles), porque as exposições de μ diferentes são proporcionais (correlação 1,000, razão
+~50 entre μ = 0,196 e 0,007 em toda vaca-semana): mudar μ só muda a escala, e o β compensa.
+`data/processed/profile_mu.png` mostra o perfil.
+
+Arquivos de 2023 (Teams, Data sets/2023, em `data/raw/2023`, separados de 2024): `infected_daily.xlsx`
+(já no formato diário; 170 vacas, 23/02 a 06/05/2023, só 7 casos novos) e 99 arquivos de exposição,
+μ de 0,007 a 0,693, **acumulados desde o início** (`load_exposure_2023` tira a diferença entre dias).
+O perfil de 2023 também é plano (variação 0,074). Nos dois anos, um μ maior deixa a contaminação
+antiga maior: nos arquivos, o μ age como tempo de sobrevivência (algo como e^(−t/μ)), não como taxa.
+Por isso diminuir o μ não fez a bactéria viver mais. Detalhes em `docs/what_i_did.md`, seção 6.
+
 Perguntas para o Gustavo:
 
-1. Arquivos de exposição dos outros valores de μ.
-2. Por que 59 vacas só têm exposição e 15 vacas só têm status de infecção.
+1. Como o μ entra no código do PeDViS-BDD (taxa, e^(−μt), ou tempo de sobrevivência, e^(−t/μ)) e
+   em que unidade de tempo; o que são as colunas a a f do arquivo "stable" de 2023. Por que o arquivo
+   de μ = 0 de 2024 está vazio, e se existem 0,028 e 0,049. Unidade de β (ele vai explicar).
+2. ~~Por que 59 vacas só têm exposição~~: dado faltando, sai (reunião de 24/11). As 15 vacas que só
+   têm status ficam, com `Exp` vazio.
 3. A falta de exposição não é aleatória: exigir os 7 dias derruba 11% das semanas em risco (231 de
    2.196), mas 21% dos casos (9 de 42). O que faz o rastreamento falhar perto dos casos (vaca
    tratada ou separada, tag sem bateria)? Na regressão, rodar as duas versões: (a) só semanas
    completas; (b) com os dias disponíveis.
-4. Três vacas já infectadas no primeiro dia (2941 e 3370 em 30/05/2024; 3733 em 17/10/2024): aqui
-   contam como I; a coluna NC conta como caso novo.
+4. ~~Três vacas já infectadas no primeiro dia~~ (2941 e 3370 em 30/05/2024; 3733 em 17/10/2024):
+   contam como I, não como caso novo (reunião de 24/11: vaca que chega infectada "is a case").
 5. Vaca 3370 em 29/08/2024: a pata direita sara e a esquerda adoece no mesmo dia. Pode ser troca de
    lado na anotação, e não uma infecção nova. Aqui conta como `Ct = 1`, `C = 0`; a NC conta como
    caso novo.

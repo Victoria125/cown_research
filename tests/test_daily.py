@@ -17,6 +17,28 @@ def status(legs):
     return add_status(cow(legs))[["INFECTED", "C", "I", "S", "N", "Ct", "at_risk", "legs_at_risk"]]
 
 
+def test_new_case_is_repeated_over_its_week():
+    # quarta saudável; caso novo na quinta 06/06 (esquerda), visto até a quarta 12/06;
+    # na quinta 13/06 a direita também adoece
+    legs = [(0, 0)] + [(1, 0)] * 7 + [(1, 1)] * 2
+    s = add_status(cow(legs, start="2024-06-05"))
+    assert s["C"].tolist() == [0, 1] + [0] * 8
+    assert s["NC_calc"].tolist() == [0] + [1] * 7 + [0, 0]
+    assert s["NC_legs"].tolist() == [0] + [1] * 7 + [1, 1]
+    assert s["S_legs"].tolist() == [2] + [1] * 7 + [0, 0]
+    assert s["I_legs"].tolist() == [0] + [0] * 7 + [1, 1]
+
+
+def test_cow_and_leg_counts_add_up():
+    legs = [(0, 0)] + [(1, 0)] * 7 + [(0, 1)] * 7 + [(0, 0)] * 2
+    s = add_status(cow(legs, start="2024-06-05"))
+    assert (s["NC_calc"] <= s["INFECTED"]).all()
+    assert (s["NC_legs"] <= s["LA"] + s["RA"]).all()
+    assert (s["S_legs"] + s["I_legs"] + s["NC_legs"]).eq(2).all()
+    # troca de pata na quinta 13/06: pata nova (NC_legs = 1), mas a vaca não é caso novo
+    assert s.loc[s["date"].eq("2024-06-13"), ["NC_calc", "NC_legs"]].values.tolist() == [[0, 1]]
+
+
 def test_new_case_then_infected():
     s = status([(0, 0), (1, 0), (1, 0)])
     assert s["C"].tolist() == [0, 1, 0]

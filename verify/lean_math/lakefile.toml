@@ -8,3 +8,6 @@ scope = "leanprover-community"
 
 [[lean_lib]]
 name = "MathChecks"
+
+[[lean_lib]]
+name = "FlatProfile"

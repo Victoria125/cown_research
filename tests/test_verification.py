@@ -146,3 +146,13 @@ def test_glm_without_background_equals_statsmodels(pipeline):
     ours = fit_without_background(weeks)
     assert np.isclose(np.exp(glm.params[0]), ours["beta"], rtol=1e-4)
     assert np.isclose(glm.llf, ours["loglik"], rtol=1e-6)
+
+
+@needs_data
+def test_regression_cases_equal_the_file_nc_column(pipeline):
+    # o Gustavo pediu para usar a NC do arquivo (30/11): nas semanas em risco ela é igual ao C,
+    # então a regressão não muda com a coluna dele
+    daily, weekly = pipeline
+    w = weekly.merge(daily[["Agent", "date", "NC"]], on=["Agent", "date"])
+    at_risk = w[w["S"] == 1]
+    assert (at_risk["C"] == at_risk["NC"]).all()
