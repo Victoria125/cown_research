@@ -189,14 +189,22 @@ fraction that survives each minute. With a decay rate, f = e^(−μ), and a larg
 contamination faster. The files can tell which f was used: for very small values (old
 contamination, log below −100), the slope of log(value at μ) against log(value at μ = 0.007) is
 log f(μ) / log f(0.007). With f = e^(−μ) this slope would be μ / 0.007, above 1 (28 for
-μ = 0.196). In the files it is, to three decimals for every μ tested:
+μ = 0.196). All exposure files were tested against μ = 0.007: the 98 other files of 2023
+(μ = 0.014 to 0.693) and the 25 other files of 2024. In 2023 the slope is the one of
+f = 1 − e^(−μ) for every one of the 98 files, with an error of at most 0.00032 (μ = 0.693, where
+the standard error of the slope is 0.00031). In 2024 it is the one of f = 2(1 − e^(−μ)) for every
+one of the 25 files, with an error of at most 0.00005. The other formulas miss by up to 0.065
+(f = μ), 0.11 or 0.14 (the formula of the other year) and 28 to 99 (f = e^(−μ)). The file of
+μ = 4.2e-06 could not be tested: it has only one value small enough. The slope, standard error
+and error of every file are in `data/processed/mu_formula_check.parquet` and
+`verify/report/mu_formula_check.md`. Some examples:
 
-| | slope found | f = 1 − e^(−μ) | f = 2(1 − e^(−μ)) | f = e^(−μ) |
+| | slope found (SE) | f = 1 − e^(−μ) | f = 2(1 − e^(−μ)) | f = e^(−μ) |
 |---|---|---|---|---|
-| 2023, μ = 0.070 | 0.542 | 0.543 | | 10 |
-| 2023, μ = 0.693 | 0.139 | 0.140 | | 99 |
-| 2024, μ = 0.070 | 0.468 | | 0.468 | 10 |
-| 2024, μ = 0.196 | 0.242 | | 0.242 | 28 |
+| 2023, μ = 0.070 | 0.5425 (0.0000) | 0.5426 | 0.4684 | 10 |
+| 2023, μ = 0.693 | 0.1393 (0.0003) | 0.1396 | 0.0000 | 99 |
+| 2024, μ = 0.070 | 0.4684 (0.0001) | 0.5426 | 0.4684 | 10 |
+| 2024, μ = 0.196 | 0.2418 (0.0003) | 0.3476 | 0.2418 | 28 |
 
 So each minute the code keeps 1 − e^(−μ) of the contamination (2023) or 2(1 − e^(−μ)) (2024),
 the fraction that should disappear, instead of e^(−μ), the fraction that should survive. With

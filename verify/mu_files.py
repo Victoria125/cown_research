@@ -11,9 +11,11 @@
    fração que sobra a cada minuto. Com uma taxa de decaimento, f = e^-mu, e um mu maior apaga a
    contaminação mais depressa. Nos valores bem pequenos (contaminação antiga), a inclinação de
    log(exposição com mu) contra log(exposição com mu = 0,007) é log f(mu) / log f(0,007): com
-   f = e^-mu daria mu / 0,007 (acima de 1). Nos arquivos ela é exatamente a de
-   f = 1 - e^-mu em 2023 e f = 2 (1 - e^-mu) em 2024: o código guarda a fração que deveria
-   sumir, e por isso um mu maior faz a bactéria durar mais. O arquivo "T" confirma: com
+   f = e^-mu daria mu / 0,007 (acima de 1). Em todos os mu testáveis (98 de 2023 e 25 de 2024)
+   ela é a de f = 1 - e^-mu em 2023 e f = 2 (1 - e^-mu) em 2024, com erro abaixo de 0,0005: o
+   código guarda a fração que deveria sumir, e por isso um mu maior faz a bactéria durar mais.
+   O erro de cada mu fica em data/processed/mu_formula_check.parquet e
+   verify/report/mu_formula_check.md. O arquivo "T" confirma: com
    mu = 0,7, 2 (1 - e^-0,7) = 1,007 é maior que 1, e o log do valor cresce 1440 * log(1,007)
    = 9,8 por dia, o que mostra também que cada passo da conta é um minuto.
 5. O perfil de 2023 (por vaca, modelo com fundo) é plano entre mu = 0,007 e 0,693.
@@ -27,8 +29,8 @@ import numpy as np
 import pandas as pd
 
 from src.glm import CI_DROP, fit_with_background
-from src.load import (RAW_2023, RAW_DIR, START_2023, exposure_files, is_cumulative, load_exposure,
-                      load_exposure_2023, load_infection_2023, load_raw_2023)
+from src.load import (PROCESSED_DIR, RAW_2023, RAW_DIR, ROOT, START_2023, exposure_files, is_cumulative,
+                      load_exposure, load_exposure_2023, load_infection_2023, load_raw_2023)
 from src.weekly import WINDOW_DAYS, exposure_window
 
 # Nome da coluna de exposição nos arquivos do PeDViS-BDD.
@@ -51,8 +53,11 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
-def old_contamination_slope(base: pd.Series, other: pd.Series) -> float:
-    """Inclinação de log(other) contra log(base) nos valores de base abaixo de e^-100."""
+def old_contamination_slope(base: pd.Series, other: pd.Series) -> tuple[float, float, int]:
+    """Inclinação de log(other) contra log(base) nos valores de base abaixo de e^-100: (inclinação, erro padrão, n).
+
+    Com menos de 3 valores não dá para ajustar uma reta com erro padrão, e a inclinação fica vazia.
+    """
     # Fica com as vaca-dias em que os dois valores são positivos e finitos.
     # log só existe para números positivos; infinito estragaria a reta.
     ok = (base > 0) & (other > 0) & np.isfinite(other)
@@ -62,9 +67,21 @@ def old_contamination_slope(base: pd.Series, other: pd.Series) -> float:
     # Marca a contaminação antiga: valores com log abaixo de -100.
     # Valores tão pequenos vêm de uma contaminação só, deixada há muitos minutos, onde o decaimento domina.
     old = lb < -100
-    # Ajusta uma reta e devolve a inclinação.
-    # polyfit de grau 1 é a regressão linear simples.
-    return float(np.polyfit(lb[old], lo[old], 1)[0])
+    # Quantos valores entram na reta.
+    # Fica registrado junto com o resultado, para saber em quantos pontos ele se apoia.
+    n = int(old.sum())
+    # Com menos de 3 pontos, devolve vazio.
+    # Com 2 pontos a reta passa exatamente por eles e não há como medir o erro.
+    if n < 3:
+        # Inclinação e erro padrão vazios, com o n.
+        # O mu aparece na tabela como "não testável", em vez de sumir.
+        return np.nan, np.nan, n
+    # Ajusta a reta e pega também a matriz de covariância dos coeficientes.
+    # cov=True dá o erro padrão da inclinação (raiz do primeiro elemento da diagonal).
+    (slope, _), cov = np.polyfit(lb[old], lo[old], 1, cov=True)
+    # Devolve a inclinação, o erro padrão e o número de pontos.
+    # float tira o tipo do numpy, para a tabela ficar simples.
+    return float(slope), float(np.sqrt(cov[0, 0])), n
 
 
 def main():
@@ -192,45 +209,97 @@ def main():
           f"mínimo {min(corrs.values()):.5f}; mu = 0,693 é {ratio.median():.2f} vezes mu = 0,007 "
           f"(5-95%: {ratio.quantile(0.05):.2f}-{ratio.quantile(0.95):.2f})")
 
-    # 4: o papel do mu nos dois anos --------------------------------------------------------
-    # Os mu de 2024 comparados com 0,007.
-    # Vão do menor ao maior dos arquivos de 2024.
-    mus24 = ["0.014", "0.035", "0.07", "0.105", "0.14", "0.196"]
-    # Exposição de 2024 com mu = 0,007, indexada por vaca e data.
-    # O índice alinha as mesmas vaca-dias entre os arquivos.
-    base24 = load_exposure("0.007").set_index(["Agent", "date"])["Exp"]
-    # Inclinação da contaminação antiga para cada mu de 2024.
-    # reindex garante que as vaca-dias são as mesmas.
-    slopes24 = {mu: old_contamination_slope(base24, load_exposure(mu).set_index(["Agent", "date"])["Exp"].reindex(base24.index))
-                for mu in mus24}
-    # Os mu de 2023 comparados com 0,007.
-    # Cobrem a faixa inteira dos arquivos normais.
-    mus23_test = ["0.014", "0.035", "0.070", "0.140", "0.280", "0.420", "0.693"]
-    # Exposição diária de 2023 com mu = 0,007, indexada por vaca e data.
-    # Já vem como diferença entre dias.
-    base23 = daily23["0.007"].set_index(["Agent", "date"])["Exp"]
-    # Inclinação da contaminação antiga para cada mu de 2023.
-    # Mesma conta de 2024, com os arquivos de 2023.
-    slopes23 = {mu: old_contamination_slope(base23, daily23[mu].set_index(["Agent", "date"])["Exp"].reindex(base23.index))
-                for mu in mus23_test}
-    # Para cada ano, compara a inclinação com a fórmula f que o código parece usar.
-    # 2023: f = 1 - e^-mu; 2024: f = 2 (1 - e^-mu). Com uma taxa de verdade, f = e^-mu.
-    for year, slopes, k in [("2024", slopes24, 2), ("2023", slopes23, 1)]:
-        # A inclinação prevista pela fórmula: log f(mu) / log f(0,007).
-        # É o que a inclinação vale se a contaminação antiga for D * f^n.
-        predicted = {mu: np.log(k * (1 - np.exp(-float(mu)))) / np.log(k * (1 - np.exp(-0.007))) for mu in slopes}
-        # Maior diferença entre a inclinação observada e a prevista.
-        # Perto de zero quer dizer que a fórmula explica os arquivos.
-        gap = max(abs(slopes[mu] - predicted[mu]) for mu in slopes)
-        # Texto com cada mu: observado, fórmula e o que daria uma taxa de decaimento.
-        # Assim a pessoa vê que a taxa de verdade daria números muito diferentes.
-        detail = "; ".join(f"mu {mu}: {slopes[mu]:.3f} vs {predicted[mu]:.3f} (taxa e^-mu daria {float(mu) / 0.007:.0f})"
-                           for mu in slopes)
-        # Confere que a diferença é menor que 0,01 em todos os mu.
-        # Com uma taxa de decaimento as inclinações seriam todas acima de 1.
-        formula = "1 - e^-mu" if k == 1 else "2 (1 - e^-mu)"
-        check(f"{year}: a contaminação que sobra a cada minuto é {formula}, não e^-mu: um mu maior faz a bactéria "
-              "durar mais", gap < 0.01, detail)
+    # 4: o papel do mu nos dois anos, com TODOS os mu disponíveis ------------------------------
+    # As fórmulas candidatas para f, a fração que sobra a cada minuto, como log f(mu).
+    # e^-mu é a taxa de decaimento de verdade; as outras são as que os dados sugerem.
+    formulas = {"e^-mu": lambda m: -m, "mu": np.log, "1 - e^-mu": lambda m: np.log(1 - np.exp(-m)),
+                "2 (1 - e^-mu)": lambda m: np.log(2 * (1 - np.exp(-m)))}
+    # A fórmula que se espera que explique cada ano.
+    # 2023 e 2024 foram feitos com versões diferentes do código.
+    expected_formula = {"2023": "1 - e^-mu", "2024": "2 (1 - e^-mu)"}
+    # Todos os mu de cada ano (menos o 0,007, que é a referência) e como ler a exposição de cada um.
+    # 2024: os 25 arquivos com dados; 2023: os 98 normais mais o 4.2e-06, que é lido como diário.
+    years = {
+        "2024": (load_exposure, [mu for mu in exposure_files() if float(mu) > 0.007]),
+        "2023": (load_exposure_2023, [mu for mu in mus23 if float(mu) != 0.007]),
+    }
+    # Lista com uma linha por ano e mu: inclinação, erro padrão, n e o erro de cada fórmula.
+    # É a tabela que fica gravada com os erros individuais.
+    rows = []
+    # Passa por cada ano.
+    # Cada ano tem sua referência (mu = 0,007) e seus arquivos.
+    for year, (load, mus) in years.items():
+        # Exposição com mu = 0,007, indexada por vaca e data (2023 já como diferença entre dias).
+        # O índice alinha as mesmas vaca-dias entre os arquivos.
+        base = (daily23["0.007"] if year == "2023" else load("0.007")).set_index(["Agent", "date"])["Exp"]
+        # Passa por cada mu do ano.
+        # Todos os mu disponíveis, não uma amostra.
+        for mu in mus:
+            # Exposição desse mu nas mesmas vaca-dias (reaproveita os de 2023 já lidos).
+            # reindex alinha as linhas com a referência.
+            other = (daily23[mu] if year == "2023" and mu in daily23 else load(mu)).set_index(["Agent", "date"])["Exp"]
+            # Inclinação, erro padrão e número de pontos da contaminação antiga.
+            # É o número que cada fórmula prevê de um jeito diferente.
+            slope, se, n = old_contamination_slope(base, other.reindex(base.index))
+            # Começa a linha da tabela com o ano, o mu e o ajuste.
+            # O mu fica como texto, igual ao nome do arquivo.
+            row = {"year": year, "mu": mu, "n": n, "slope": slope, "se": se}
+            # Para cada fórmula, a inclinação prevista e o erro (observado menos previsto).
+            # Guardar todas mostra que só uma fórmula acerta, não só que ela acerta.
+            for name, log_f in formulas.items():
+                # Inclinação prevista: log f(mu) / log f(0,007).
+                # É o que a inclinação vale se a contaminação antiga for D * f^n.
+                predicted = log_f(float(mu)) / log_f(0.007)
+                # Guarda o previsto e o erro.
+                # O erro fica vazio quando a inclinação não pôde ser medida.
+                row[f"pred {name}"], row[f"err {name}"] = predicted, slope - predicted
+            # Acrescenta a linha à lista.
+            # append mantém a ordem dos mu.
+            rows.append(row)
+    # A tabela com todos os mu dos dois anos.
+    # Fica gravada em Parquet (dados) e em Markdown (para ler).
+    errors = pd.DataFrame(rows)
+    # Grava a tabela em Parquet.
+    # É o formato de dados do projeto; fica fora do git, como os outros resultados.
+    errors.to_parquet(PROCESSED_DIR / "mu_formula_check.parquet", index=False)
+    # Grava a mesma tabela em Markdown, para ler sem Python.
+    # A pasta verify/report já guarda os relatórios das outras conferências.
+    (ROOT / "verify" / "report").mkdir(parents=True, exist_ok=True)
+    # Monta a tabela em Markdown à mão: cabeçalho, linha de separação e uma linha por mu, com 6 casas decimais.
+    # Evita depender do pacote tabulate; seis casas mostram o erro real, que é menor que 0,001.
+    table = ["| " + " | ".join(errors.columns) + " |", "|" + "---|" * len(errors.columns)] + [
+        "| " + " | ".join(f"{v:.6f}" if isinstance(v, float) else str(v) for v in row) + " |"
+        for row in errors.itertuples(index=False)]
+    # Escreve o arquivo.
+    # Uma linha da lista por linha do arquivo.
+    (ROOT / "verify" / "report" / "mu_formula_check.md").write_text("\n".join(table) + "\n", encoding="utf-8")
+    # Para cada ano, as conferências sobre a fórmula.
+    # Uma para a fórmula esperada e uma para mostrar que as outras não servem.
+    for year, g in errors.groupby("year", sort=False):
+        # A fórmula esperada para esse ano.
+        # O nome é usado nas colunas e no texto.
+        f = expected_formula[year]
+        # Os mu que puderam ser testados (com pelo menos 3 pontos) e os que não.
+        # O 4.2e-06 tem quase só zeros e pode não ter valores pequenos suficientes.
+        tested, untested = g[g["slope"].notna()], g.loc[g["slope"].isna(), "mu"].tolist()
+        # O maior erro absoluto da fórmula esperada e o mu onde ele acontece.
+        # É o número que diz até que casa decimal a fórmula acerta em todos os mu.
+        worst = tested.loc[tested[f"err {f}"].abs().idxmax()]
+        # Confere que o erro fica abaixo de 0,0005 em todos os mu testados.
+        # Abaixo de 0,0005 o previsto e o observado coincidem até a terceira casa decimal.
+        check(f"{year}: em todos os {len(tested)} mu testados, a inclinação é a de f = {f} com erro < 0,0005",
+              bool((tested[f"err {f}"].abs() < 0.0005).all()),
+              f"maior erro {worst[f'err {f}']:+.6f} (mu {worst['mu']}, erro padrão {worst['se']:.6f}, n {worst['n']}); "
+              f"mediana {tested[f'err {f}'].abs().median():.6f}; não testados (menos de 3 valores pequenos): "
+              f"{', '.join(untested) or 'nenhum'}")
+        # O maior erro de cada uma das outras fórmulas.
+        # Se todas erram muito, o teste distingue de fato a fórmula certa.
+        others = {name: tested[f"err {name}"].abs().max() for name in formulas if name != f}
+        # Confere que todas as outras fórmulas erram mais de 0,05 em algum mu.
+        # 0,05 é 100 vezes o limite da fórmula esperada.
+        check(f"{year}: as outras fórmulas não explicam os arquivos (maior erro acima de 0,05)",
+              all(v > 0.05 for v in others.values()),
+              "; ".join(f"f = {name}: {v:.3f}" for name, v in others.items()))
 
     # 5: perfil de 2023 ---------------------------------------------------------------------
     # Lê o arquivo de infecção de 2023, que já vem por dia.

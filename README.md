@@ -194,7 +194,9 @@ Arquivos de 2023 (Teams, Data sets/2023, em `data/raw/2023`, separados de 2024):
 μ de 0,007 a 0,693, **acumulados desde o início** (`load_exposure_2023` tira a diferença entre dias).
 O perfil de 2023 também é plano (variação 0,074). **A causa está no código do PeDViS-BDD**: a cada
 minuto ele guarda 1 − e^(−μ) da contaminação (2023) ou 2(1 − e^(−μ)) (2024), a fração que deveria
-sumir, em vez de e^(−μ). Os arquivos mostram isso com três casas decimais em todos os μ, e o arquivo
+sumir, em vez de e^(−μ). Isso bate em todos os arquivos que dá para testar (os 98 de 2023 e os 25 de
+2024, com erro de no máximo 0,00032; o de 4.2e-06 tem só um valor pequeno e não dá para testar; o erro
+de cada arquivo fica em `verify/report/mu_formula_check.md`), e o arquivo
 "T" (μ = 0,7, onde 2(1 − e^(−0,7)) = 1,007 > 1) cresce 9,80 por dia em log, exatamente o previsto com
 passo de um minuto. Por isso a bactéria morre em minutos para todo μ, o μ só muda a escala e diminuir
 o μ fez a bactéria viver menos, não mais. As colunas a a f do arquivo "stable" são a exposição em
