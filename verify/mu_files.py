@@ -2,15 +2,20 @@
 
 1. Os arquivos de 2023 são acumulados desde o início do experimento (nunca diminuem); o de
    mu = 4.2e-06 vem por dia. A data calculada pelo Tick bate com a data escrita no arquivo.
-2. Os arquivos estranhos de 2023: o "T" (mu_0.7_agent_exposureT.csv) está quebrado, com
-   valores enormes ou infinitos; o "stable" (mu_0.595) tem seis colunas, a a f, cuja soma
-   acompanha o arquivo normal do mesmo mu.
+2. Os arquivos estranhos de 2023: o "stable" (mu_0.595) tem seis colunas, a a f, cuja soma
+   acompanha o arquivo normal do mesmo mu; cada coluna é a exposição acumulada numa parte do
+   estábulo (a a c sobem com a vaca nas baias 60 a 62, d a f nas baias 70 a 73). O "T"
+   (mu_0.7_agent_exposureT.csv) está quebrado: cresce sem parar até estourar.
 3. Em 2023, como em 2024, a exposição semanal de um mu é quase um múltiplo da de outro.
-4. O papel do mu: numa taxa de decaimento, um mu maior faz a contaminação antiga sumir mais
-   depressa. Nos arquivos acontece o contrário, nos dois anos: com mu maior a contaminação
-   antiga fica MAIOR. Por isso a inclinação de log(exposição com mu) contra log(exposição com
-   mu = 0,007), nos valores bem pequenos (contaminação antiga), fica abaixo de 1 e cai quando
-   mu sobe; com uma taxa de decaimento ela seria mu / 0,007, acima de 1.
+4. Como o mu entra na conta. Uma contaminação deixada há n minutos vale D * f^n, onde f é a
+   fração que sobra a cada minuto. Com uma taxa de decaimento, f = e^-mu, e um mu maior apaga a
+   contaminação mais depressa. Nos valores bem pequenos (contaminação antiga), a inclinação de
+   log(exposição com mu) contra log(exposição com mu = 0,007) é log f(mu) / log f(0,007): com
+   f = e^-mu daria mu / 0,007 (acima de 1). Nos arquivos ela é exatamente a de
+   f = 1 - e^-mu em 2023 e f = 2 (1 - e^-mu) em 2024: o código guarda a fração que deveria
+   sumir, e por isso um mu maior faz a bactéria durar mais. O arquivo "T" confirma: com
+   mu = 0,7, 2 (1 - e^-0,7) = 1,007 é maior que 1, e o log do valor cresce 1440 * log(1,007)
+   = 9,8 por dia, o que mostra também que cada passo da conta é um minuto.
 5. O perfil de 2023 (por vaca, modelo com fundo) é plano entre mu = 0,007 e 0,693.
 6. O arquivo de exemplo do Gustavo (daily000000007.xlsx, de 2023) não bate com nenhum
    arquivo de 2023: veio de outra rodada.
@@ -47,16 +52,16 @@ def check(name, ok, detail=""):
 
 
 def old_contamination_slope(base: pd.Series, other: pd.Series) -> float:
-    """Inclinação de log(other) contra log(base) nos valores de base abaixo de e^-30."""
+    """Inclinação de log(other) contra log(base) nos valores de base abaixo de e^-100."""
     # Fica com as vaca-dias em que os dois valores são positivos e finitos.
     # log só existe para números positivos; infinito estragaria a reta.
     ok = (base > 0) & (other > 0) & np.isfinite(other)
     # Os logs dos dois valores.
     # Em escala log, um decaimento exponencial vira uma reta.
     lb, lo = np.log(base[ok]), np.log(other[ok])
-    # Marca a contaminação antiga: valores com log abaixo de -30.
-    # Valores tão pequenos vêm de contaminação deixada há tempo, onde o decaimento domina.
-    old = lb < -30
+    # Marca a contaminação antiga: valores com log abaixo de -100.
+    # Valores tão pequenos vêm de uma contaminação só, deixada há muitos minutos, onde o decaimento domina.
+    old = lb < -100
     # Ajusta uma reta e devolve a inclinação.
     # polyfit de grau 1 é a regressão linear simples.
     return float(np.polyfit(lb[old], lo[old], 1)[0])
@@ -104,6 +109,24 @@ def main():
     check("2023: o arquivo 'T' está quebrado (valores infinitos ou acima de 1e300)",
           bool((~np.isfinite(broken)).any() or (broken.abs() > 1e300).any()),
           f"{int((~np.isfinite(broken)).sum())} infinitos, maior valor finito {broken[np.isfinite(broken)].max():.2e}")
+    # Lê o "T" de novo com vaca e Tick, ordenado, para seguir cada vaca no tempo.
+    # O crescimento de um dia para o outro mostra que conta o código fez.
+    t = load_raw_2023("mu_0.7_agent_exposureT.csv").sort_values(["Agent", "Tick"])
+    # log dos valores positivos e finitos (o resto fica vazio).
+    # Em log, multiplicar por um fator a cada minuto vira somar um número fixo por minuto.
+    log_t = np.log(t[VALUE].where((t[VALUE] > 0) & np.isfinite(t[VALUE])))
+    # Quanto o log subiu de um dia para o outro, em dias seguidos em que o valor já era enorme (log > 200).
+    # Nesses dias a conta só multiplica o que já estava lá, e o crescimento mostra o fator.
+    grow = log_t.groupby(t["Agent"]).diff()[(log_t.groupby(t["Agent"]).shift() > 200) & (log_t > 200)
+                                            & t["Tick"].diff().eq(1440)]
+    # O crescimento esperado por dia se o fator por minuto for 2 (1 - e^-0,7) (código de 2024).
+    # 1440 minutos por dia vezes o log do fator.
+    expected = 1440 * np.log(2 * (1 - np.exp(-0.7)))
+    # Confere que o crescimento mediano fica a menos de 10% do esperado.
+    # Se cada passo fosse um dia, o esperado seria 1440 vezes menor (0,0068).
+    check("2023: o 'T' cresce como 2 (1 - e^-0,7) = 1,007 por minuto (código de 2024, passo de um minuto)",
+          abs(grow.median() - expected) < 0.1 * expected,
+          f"log sobe {grow.median():.2f} por dia; esperado {expected:.2f}; com passo de um dia seria {expected / 1440:.4f}")
     # Lê o arquivo "stable" como veio.
     # É o arquivo de mu = 0,595 com colunas a a f no lugar de uma coluna de exposição.
     stable = load_raw_2023("mu_0.595_stable_exposure.csv")
@@ -117,9 +140,31 @@ def main():
     # Alta correlação mostra que as colunas a a f são partes da mesma exposição.
     corr = np.corrcoef(both["sum"], both[VALUE])[0, 1]
     # Confere que a correlação passa de 0,99.
-    # Não diz o que são a a f (isso só o Gustavo sabe), só que somadas seguem o arquivo normal.
+    # Mostra que somadas as colunas a a f seguem o arquivo normal.
     check("2023: o arquivo 'stable' tem as colunas a a f, e a soma delas segue o arquivo normal de mu = 0,595",
           list(stable.columns[2:8]) == list("abcdef") and corr > 0.99, f"correlação {corr:.3f}")
+    # Ordena o "stable" por vaca e Tick e junta a baia de cada vaca em cada dia (arquivo de infecção).
+    # Para ver em que baia a vaca estava no dia em que cada coluna subiu.
+    inf_barn = load_infection_2023().assign(Tick=lambda d: (d["date"] - START_2023).dt.days * 1440)[["Agent", "Tick", "barn"]]
+    # Junta a baia a cada linha do "stable".
+    # inner deixa só os dias que têm status (e portanto baia).
+    sb = stable.sort_values(["Agent", "Tick"]).merge(inf_barn, on=["Agent", "Tick"], how="inner")
+    # Para cada coluna, marca os dias em que ela subiu em relação ao dia anterior da mesma vaca.
+    # As colunas são acumuladas, então subir quer dizer que houve exposição ali naquele dia.
+    went_up = {c: sb.groupby("Agent")[c].diff() > 0 for c in "abcdef"}
+    # Fração das subidas de a, b e c com a vaca nas baias 60 a 62, e de d, e e f nas baias 70 a 73.
+    # Se cada coluna é uma parte do estábulo, ela só sobe quando a vaca está nas baias daquela parte.
+    first = pd.concat([sb.loc[went_up[c], "barn"] for c in "abc"]).between(60, 62).mean()
+    second = pd.concat([sb.loc[went_up[c], "barn"] for c in "def"]).between(70, 73).mean()
+    # A baia mais comum quando a, d e f sobem.
+    # Mostra a correspondência mais clara entre coluna e baia.
+    top = {c: int(sb.loc[went_up[c], "barn"].mode()[0]) for c in "adf"}
+    # Confere que a, b e c sobem quase só nas baias 60 a 62 e d, e e f quase só nas 70 a 73.
+    # Os limites (95% e 90%) deixam margem para vacas que mudam de baia no meio do dia.
+    check("2023: as colunas a a f do 'stable' são a exposição em partes do estábulo (a-c: baias 60-62; d-f: baias 70-73)",
+          first > 0.95 and second > 0.90,
+          f"a-c sobem com a vaca nas baias 60-62 em {first:.1%} das vezes, d-f nas 70-73 em {second:.1%}; "
+          f"baia mais comum: a {top['a']}, d {top['d']}, f {top['f']}")
 
     # 3: proporcionalidade em 2023 ----------------------------------------------------------
     # Exposição diária de cada mu normal de 2023 (já com as diferenças entre dias).
@@ -168,20 +213,24 @@ def main():
     # Mesma conta de 2024, com os arquivos de 2023.
     slopes23 = {mu: old_contamination_slope(base23, daily23[mu].set_index(["Agent", "date"])["Exp"].reindex(base23.index))
                 for mu in mus23_test}
-    # Para cada ano, confere que todas as inclinações ficam abaixo de 1 e caem quando mu sobe.
-    # Com uma taxa de decaimento elas seriam mu / 0,007, todas acima de 1.
-    for year, slopes in [("2024", slopes24), ("2023", slopes23)]:
-        # As inclinações na ordem dos mu.
-        # A ordem é necessária para ver se elas caem.
-        values = list(slopes.values())
-        # Texto com cada mu, a inclinação observada e o que daria uma taxa de decaimento.
-        # Assim a pessoa vê o tamanho da diferença.
-        detail = "; ".join(f"mu {mu}: {s:.2f} (taxa daria {float(mu) / 0.007:.0f})" for mu, s in slopes.items())
-        # Confere as duas condições.
-        # np.diff < 0 diz que cada inclinação é menor que a anterior.
-        check(f"{year}: com mu maior a contaminação antiga fica maior (inclinação < 1 e caindo), "
-              "o contrário de uma taxa de decaimento", all(s < 1 for s in values) and bool((np.diff(values) < 0).all()),
-              detail)
+    # Para cada ano, compara a inclinação com a fórmula f que o código parece usar.
+    # 2023: f = 1 - e^-mu; 2024: f = 2 (1 - e^-mu). Com uma taxa de verdade, f = e^-mu.
+    for year, slopes, k in [("2024", slopes24, 2), ("2023", slopes23, 1)]:
+        # A inclinação prevista pela fórmula: log f(mu) / log f(0,007).
+        # É o que a inclinação vale se a contaminação antiga for D * f^n.
+        predicted = {mu: np.log(k * (1 - np.exp(-float(mu)))) / np.log(k * (1 - np.exp(-0.007))) for mu in slopes}
+        # Maior diferença entre a inclinação observada e a prevista.
+        # Perto de zero quer dizer que a fórmula explica os arquivos.
+        gap = max(abs(slopes[mu] - predicted[mu]) for mu in slopes)
+        # Texto com cada mu: observado, fórmula e o que daria uma taxa de decaimento.
+        # Assim a pessoa vê que a taxa de verdade daria números muito diferentes.
+        detail = "; ".join(f"mu {mu}: {slopes[mu]:.3f} vs {predicted[mu]:.3f} (taxa e^-mu daria {float(mu) / 0.007:.0f})"
+                           for mu in slopes)
+        # Confere que a diferença é menor que 0,01 em todos os mu.
+        # Com uma taxa de decaimento as inclinações seriam todas acima de 1.
+        formula = "1 - e^-mu" if k == 1 else "2 (1 - e^-mu)"
+        check(f"{year}: a contaminação que sobra a cada minuto é {formula}, não e^-mu: um mu maior faz a bactéria "
+              "durar mais", gap < 0.01, detail)
 
     # 5: perfil de 2023 ---------------------------------------------------------------------
     # Lê o arquivo de infecção de 2023, que já vem por dia.

@@ -156,8 +156,8 @@ Ferramentas para conferir, por outro caminho, tudo o que o pipeline faz:
   verdadeiro 0,05: o perfil tem pico). `lake build FlatProfile` em `verify/lean_math/` prova que
   exposições proporcionais dão exatamente o mesmo melhor log-likelihood (o β absorve a escala).
 - `python -m verify.mu_files` confere os arquivos de 2023 (acumulados desde o início; o de 4.2e-06 é
-  diário; o "T" está quebrado; o "stable" tem colunas a a f) e mostra, nos dois anos, que um μ maior
-  deixa a contaminação antiga maior, o contrário de uma taxa de decaimento.
+  diário; o "T" está quebrado; as colunas a a f do "stable" são partes do estábulo) e mostra que, a
+  cada minuto, o código guarda 1 − e^(−μ) (2023) ou 2(1 − e^(−μ)) (2024) da contaminação, não e^(−μ).
 - `verify/lean_math/` prova em Lean 4 com Mathlib que a regressão cloglog com offset log(exp) é o próprio modelo
   de transmissão, que a exposição com um μ não determina a exposição com outro μ, a escala φ(μ) (incluindo a
   integral do primeiro dia), a meia-vida com μ = 0,01 e a aritmética das frases sobre os resultados. Usa a
@@ -192,15 +192,18 @@ dos 1,92 necessários; `python -m verify.flat_profile` confere isso e roda os co
 Arquivos de 2023 (Teams, Data sets/2023, em `data/raw/2023`, separados de 2024): `infected_daily.xlsx`
 (já no formato diário; 170 vacas, 23/02 a 06/05/2023, só 7 casos novos) e 99 arquivos de exposição,
 μ de 0,007 a 0,693, **acumulados desde o início** (`load_exposure_2023` tira a diferença entre dias).
-O perfil de 2023 também é plano (variação 0,074). Nos dois anos, um μ maior deixa a contaminação
-antiga maior: nos arquivos, o μ age como tempo de sobrevivência (algo como e^(−t/μ)), não como taxa.
-Por isso diminuir o μ não fez a bactéria viver mais. Detalhes em `docs/what_i_did.md`, seção 6.
+O perfil de 2023 também é plano (variação 0,074). **A causa está no código do PeDViS-BDD**: a cada
+minuto ele guarda 1 − e^(−μ) da contaminação (2023) ou 2(1 − e^(−μ)) (2024), a fração que deveria
+sumir, em vez de e^(−μ). Os arquivos mostram isso com três casas decimais em todos os μ, e o arquivo
+"T" (μ = 0,7, onde 2(1 − e^(−0,7)) = 1,007 > 1) cresce 9,80 por dia em log, exatamente o previsto com
+passo de um minuto. Por isso a bactéria morre em minutos para todo μ, o μ só muda a escala e diminuir
+o μ fez a bactéria viver menos, não mais. As colunas a a f do arquivo "stable" são a exposição em
+partes do estábulo (a–c: baias 60–62; d–f: baias 70–73). Detalhes em `docs/what_i_did.md`, seção 6.
 
 Perguntas para o Gustavo:
 
-1. Como o μ entra no código do PeDViS-BDD (taxa, e^(−μt), ou tempo de sobrevivência, e^(−t/μ)) e
-   em que unidade de tempo; o que são as colunas a a f do arquivo "stable" de 2023. Por que o arquivo
-   de μ = 0 de 2024 está vazio, e se existem 0,028 e 0,049. Unidade de β (ele vai explicar).
+1. Se dá para corrigir o decaimento no código do PeDViS-BDD (guardar e^(−μ), não 1 − e^(−μ)) e
+   refazer os arquivos, e se o μ fica por minuto ou por dia. Unidade de β (ele vai explicar).
 2. ~~Por que 59 vacas só têm exposição~~: dado faltando, sai (reunião de 24/11). As 15 vacas que só
    têm status ficam, com `Exp` vazio.
 3. A falta de exposição não é aleatória: exigir os 7 dias derruba 11% das semanas em risco (231 de

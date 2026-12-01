@@ -147,9 +147,8 @@ What the literature says:
 
 Ideas:
 
-1. Check in the PeDViS-BDD code how μ enters the decay of the contamination: as a rate,
-   e^(−μ·t), or as a survival time, e^(−t/μ) (section 6). Then run PeDViS-BDD with values whose
-   survival is hours to days.
+1. Fix the decay in the PeDViS-BDD code (keep e^(−μ), not 1 − e^(−μ), section 6) and make the
+   exposure files again, with values of μ whose survival is hours to days.
 2. Check that the new files are not proportional to each other before fitting
    (`verify/flat_profile.py` and `verify/mu_files.py` do this in a few minutes).
 3. If there are floor or slurry samples with Treponema counts, they could identify the decay
@@ -161,7 +160,7 @@ Ideas:
 
 Files of 2023 (Teams, folder Data sets/2023): the infection file `infected_daily.xlsx` and 99
 exposure files, μ from 0.007 to 0.693 in steps of 0.007, plus three different files. The 2023
-data are analysed separately from 2024, as agreed. Checked by `verify/mu_files.py` (10 checks,
+data are analysed separately from 2024, as agreed. Checked by `verify/mu_files.py` (12 checks,
 all pass).
 
 - **Infection file.** It is already in the daily format (one row per cow per day, with C, I and
@@ -177,23 +176,45 @@ all pass).
   between μ = 0.007 and 0.693, far from 1.92: flat, as in 2024, and with only 7 cases.
 - **Three different files.** `mu_4.2e-06` gives daily values (not cumulative), is mostly zero,
   and is the only file that is not proportional to the others. `mu_0.7_agent_exposureT.csv` is
-  broken (values up to 10^308 and infinite, then zero). `mu_0.595_stable_exposure.csv` has six
-  columns, a to f, whose sum follows the normal file of μ = 0.595 (correlation 0.993); what the
-  columns mean is not known.
+  broken: it grows without limit until it overflows (values up to 10^308 and infinite), see
+  below. `mu_0.595_stable_exposure.csv` has six columns, a to f, whose sum follows the normal
+  file of μ = 0.595 (correlation 0.993). Each column is the exposure accumulated in one part of
+  the barns: a to c go up when the cow is in barns 60–62 (99.5% of the time), d to f when she is
+  in barns 70–73 (93.6%); a goes up mostly in barn 60, d in barn 70 and f in barn 72.
 - **The example file `daily000000007.xlsx`** (2023, sent on 16 Oct) does not match any 2023
   file: it comes from another run.
 
-**How μ acts in the files.** If μ is a decay rate, contamination left d time units ago is
-multiplied by e^(−μ·d): a larger μ makes old contamination smaller. In the files of both years it
-is the opposite. Very small values (old contamination, log below −30) were compared between
-μ = 0.007 and a larger μ. For a decay rate, log(value at μ) against log(value at 0.007) would have
-a slope of μ / 0.007, above 1 (28 for μ = 0.196). The slopes found are below 1 and fall as μ grows:
-0.24 for μ = 0.196 in 2024, and 0.14 for μ = 0.693 in 2023. A larger μ keeps old contamination
-larger. This fits a code where μ works as a survival time, for example e^(−t/μ), and not as a
-rate. It would also explain why making μ smaller, so that the bacteria live longer, did not
-change much: if the code works like this, a smaller μ makes the bacteria live shorter. The file of
-μ = 4.2e-06, mostly zero, fits the same reading. This should be checked in the PeDViS-BDD code
-before new files are made.
+**How μ acts in the files.** Contamination left n minutes ago is worth D·f^n, where f is the
+fraction that survives each minute. With a decay rate, f = e^(−μ), and a larger μ removes old
+contamination faster. The files can tell which f was used: for very small values (old
+contamination, log below −100), the slope of log(value at μ) against log(value at μ = 0.007) is
+log f(μ) / log f(0.007). With f = e^(−μ) this slope would be μ / 0.007, above 1 (28 for
+μ = 0.196). In the files it is, to three decimals for every μ tested:
+
+| | slope found | f = 1 − e^(−μ) | f = 2(1 − e^(−μ)) | f = e^(−μ) |
+|---|---|---|---|---|
+| 2023, μ = 0.070 | 0.542 | 0.543 | | 10 |
+| 2023, μ = 0.693 | 0.139 | 0.140 | | 99 |
+| 2024, μ = 0.070 | 0.468 | | 0.468 | 10 |
+| 2024, μ = 0.196 | 0.242 | | 0.242 | 28 |
+
+So each minute the code keeps 1 − e^(−μ) of the contamination (2023) or 2(1 − e^(−μ)) (2024),
+the fraction that should disappear, instead of e^(−μ), the fraction that should survive. With
+μ = 0.007 only 0.7% (2023) or 1.4% (2024) of the contamination is left after one minute, so the
+bacteria die within minutes for every μ, the exposure of a day only depends on contacts a few
+minutes apart, and μ only changes its size: this is why the profile is flat. It also explains why
+making μ smaller, so that the bacteria live longer, did not help: in this code a smaller μ makes
+them die faster. The file of μ = 4.2e-06 (f ≈ 0.000004, almost no contamination left after a
+minute, so mostly zero) fits the same reading.
+
+The broken "T" file confirms it, and shows that one step of the model is one minute: with
+μ = 0.7, 2(1 − e^(−0.7)) = 1.007 is above 1, so the contamination grows every minute. Its log
+should then go up by 1440 × log(1.007) = 9.8 per day, and in the file it goes up by 9.80 per day
+(median). With one step per day it would go up by only 0.007.
+
+The fix is in the PeDViS-BDD code: keep e^(−μ) of the contamination at each step (with μ per
+minute), or e^(−μ/1440) (with μ per day, as in Chang & de Jong 2023), and make the files again.
+The profile over μ can only work with files made after this fix.
 
 ## 7. Code and checks
 
@@ -218,9 +239,8 @@ every step in another way (`verify/audit.py`); the Lean 4 proof in
 
 ## 8. Open questions
 
-1. How μ enters the decay in the PeDViS-BDD code (rate or survival time, section 6), and its time
-   unit. Why the 2024 file for μ = 0 has no values, and whether μ = 0.028 and 0.049 exist. What
-   the columns a to f of the 2023 "stable" file are.
+1. Whether the PeDViS-BDD code can be fixed (section 6) and the files made again, and whether μ
+   should then be per minute or per day.
 2. The units of β (new legs per unit of exposure, where exposure is the number of times a cow walks on
    a contaminated 10 × 10 cm cell).
 3. Model per assessment week (as here) or per day.
