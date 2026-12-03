@@ -1,0 +1,6 @@
+__pycache__/
+.pytest_cache/
+local_results/
+*.xlsx
+*.csv
+*.zip
