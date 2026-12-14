@@ -47,7 +47,7 @@ def read_status(raw,year):
         good=d.date.eq(pd.Timestamp('2023-02-23')+pd.to_timedelta(d.Tick,unit='min'))
         print('2023 date/tick conflicts omitted:',int((~good).sum()),flush=True);d=d[good].copy()
     else:
-        d=assign_barns(d.rename(columns={'Agent':'ID','barn':'Barn'}),'destination')
+        d=assign_barns(d.rename(columns={'Agent':'ID','barn':'Barn'}),'origin')
     assert not d.duplicated(['Agent','date']).any()
     return d.sort_values(['Agent','date']).reset_index(drop=True)
 
@@ -79,7 +79,7 @@ def risk(d,year):
     return pd.DataFrame(rows,columns=['Agent','start','date','dt','C'])
 
 def run(raw, year, out):
-    d=read_status(raw,year) if year==2023 else assign_barns(pd.read_excel(raw/'infectious data_NLAS2b.xlsx'),'origin').sort_values(['Agent','date']).reset_index(drop=True)
+    d=read_status(raw,year)
     r=risk(d,year); folder=raw/'2023' if year==2023 else raw
     paths={float(p.name.split('_')[1]):p for p in folder.glob('mu_*_agent_exposure.csv')}
     mus=sorted(m for m in paths if .007<=m<=.196)

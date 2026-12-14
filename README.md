@@ -1,5 +1,7 @@
 # cown_research
 
+> **Nota de versão:** este README descreve o pipeline anterior. Para a revisão de 3 de dezembro e suas ressalvas científicas, consulte [reanalysis_2026_12_03/README.md](reanalysis_2026_12_03/README.md). As alegações abaixo sobre a fórmula do simulador são hipóteses baseadas nos arquivos exportados, não uma verificação do código-fonte do PeDViS-BDD; a conclusão anterior de 16 dias não foi mantida na reanálise.
+
 Transmissão ambiental de dermatite digital em vacas leiteiras (Dairy Campus), com Gustavo Monti
 (WUR). A exposição de cada vaca vem do modelo PeDViS-BDD; o status das patas vem da avaliação
 semanal. O objetivo é estimar a taxa de transmissão com um GLM binomial (link cloglog) e comparar

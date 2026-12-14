@@ -1,7 +1,7 @@
 """Source-resolved environmental dose and clinical-history likelihood; raw data stays local."""
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
+from scipy.optimize import minimize, LinearConstraint
 from scipy.special import xlogy
 
 def coeff(mu,dt):
@@ -62,7 +62,22 @@ def fit(y,X):
         with np.errstate(over='ignore',divide='ignore'):
             return -np.log(-np.expm1(-h)).sum()+neg@b,neg-xc.T@(1/np.expm1(h))
     init=np.full(z.shape[1],max(y.mean(),1e-6)/z.shape[1]);res=minimize(fg,init,jac=True,bounds=[(0,None)]*len(init),method='L-BFGS-B',options={'ftol':1e-14,'gtol':1e-8,'maxiter':2000,'maxls':60})
-    val,grad=fg(res.x); projected=np.where(res.x>1e-9,grad,np.minimum(grad,0));err=np.max(np.abs(projected))/len(y)
+    def check(candidate):
+        val,grad=fg(candidate)
+        projected=np.where(candidate>1e-9,grad,np.minimum(grad,0))
+        return val,grad,np.max(np.abs(projected))/len(y)
+    val,grad,err=check(res.x)
+    if not np.isfinite(val) or err>2e-6:
+        # Rare events and sparse columns can make L-BFGS-B line search stall
+        # at a zero-risk boundary. Preserve positivity of every event hazard
+        # and independently check the unconstrained nonnegative KKT conditions.
+        def avg_fg(b):
+            f,g=fg(b);return f/len(y),g/len(y)
+        alt=minimize(avg_fg,init,jac=True,bounds=[(0,None)]*len(init),
+            constraints=[LinearConstraint(xc,1e-12,np.inf)],method='SLSQP',
+            options={'ftol':1e-13,'maxiter':2000})
+        av,ag,ae=check(alt.x)
+        if np.isfinite(av) and ae<err:res,val,grad,err=alt,av,ag,ae
     if not np.isfinite(val) or err>2e-6:raise RuntimeError((res.message,err,res.x,grad))
     return res.x/scale,-val,err
 
